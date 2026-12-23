@@ -1,256 +1,280 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Galaxia Cósmica Multicolor 3D</title>
-    <!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Three.js CDN -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <!-- OrbitControls para interacción panorámica -->
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-    
-    <style>
-        body {
-            margin: 0;
-            padding: 0;
-            overflow: hidden;
-            background-color: #020205;
-            font-family: 'Inter', system-ui, -apple-system, sans-serif;
-            user-select: none;
-        }
-
-        #webgl-container {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            z-index: 1;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <title>Phonk Visualizer</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070008;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+  </style>
 </head>
-<body class="bg-black overflow-hidden">
+<body>
+  <canvas id="canvas"></canvas>
 
-    <!-- Contenedor del Canvas WebGL -->
-    <div id="webgl-container"></div>
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
 
-    <script>
-        let scene, camera, renderer, controls;
-        let galaxyGeometry, galaxyMaterial, galaxyPoints;
-        let bgStarsPoints;
+    let w, h, cx, cy;
+    function resize() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+      cx = w / 2;
+      cy = h / 2;
+    }
+    window.addEventListener('resize', resize);
+    resize();
 
-        // Configuración de la Galaxia Espiral sin geometrías esféricas en el medio
-        const parameters = {
-            count: 220000,           // Partículas para densidad estelar natural
-            size: 0.012,
-            radius: 7.0,
-            branches: 5,             // Brazos espirales
-            spin: 1.35,
-            randomness: 0.5,
-            power: 3.8,
-            rotationSpeed: 0.85
-        };
+    // Brasas / partículas flotantes
+    const embers = Array.from({ length: 70 }, () => ({
+      x: Math.random() * window.innerWidth,
+      y: Math.random() * window.innerHeight,
+      r: Math.random() * 2.2 + 0.6,
+      vy: -(Math.random() * 1.4 + 0.4),
+      vx: (Math.random() - 0.5) * 0.6,
+      alpha: Math.random() * 0.7 + 0.2
+    }));
 
-        // Espectro de colores deslumbrantes para los brazos estelares
-        const colorPalette = [
-            new THREE.Color('#ffffff'), // Blanco núcleo concentrado
-            new THREE.Color('#ffda79'), // Dorado brillante
-            new THREE.Color('#ff007f'), // Magenta Neón
-            new THREE.Color('#9b51e0'), // Violeta Profundo
-            new THREE.Color('#00f0ff'), // Cían Neón
-            new THREE.Color('#00ff88'), // Verde Esmeralda
-            new THREE.Color('#2f80ed')  // Azul Intenso
-        ];
+    // Trazos de energía ("V" y arcos brillantes)
+    const slashes = [];
 
-        function init() {
-            scene = new THREE.Scene();
+    function spawnSlash(type) {
+      if (type === 'v') {
+        slashes.push({
+          kind: 'v',
+          life: 1,
+          decay: 0.045,
+          scale: 0.9 + Math.random() * 0.5,
+          rot: (Math.random() - 0.5) * 0.35,
+          color: '#ffffff',
+          glow: '#ff66b8'
+        });
+      } else if (type === 'arc') {
+        slashes.push({
+          kind: 'arc',
+          life: 1,
+          decay: 0.032,
+          radius: 130 + Math.random() * 90,
+          start: Math.random() * Math.PI * 2,
+          len: Math.PI * (0.6 + Math.random() * 0.6),
+          rotSpeed: (Math.random() > 0.5 ? 1 : -1) * 0.06,
+          color: Math.random() > 0.45 ? '#ffe7a3' : '#ff99d6',
+          glow: Math.random() > 0.45 ? '#ffaa00' : '#ff1a8c'
+        });
+      }
+    }
 
-            // Cámara en perspectiva
-            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
-            camera.position.set(0, 5.5, 7.5);
+    let t = 0;
+    let beatCount = 0;
+    let lastBeat = -1;
+    const bpm = 132;
+    const beatPeriod = 60 / bpm;
 
-            // Renderizador WebGL sin geometrías auxiliares
-            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
-            renderer.setSize(window.innerWidth, window.innerHeight);
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-            renderer.toneMapping = THREE.ACESFilmicToneMapping;
-            renderer.toneMappingExposure = 1.25;
-            
-            const container = document.getElementById('webgl-container');
-            container.appendChild(renderer.domElement);
+    function drawRing(radius, intensity, lobes, phase, strokeStyle, glowColor, lineWidth) {
+      ctx.save();
+      ctx.beginPath();
+      const steps = 160;
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const wave1 = Math.sin(a * lobes + phase) * intensity;
+        const wave2 = Math.cos(a * (lobes + 2) - phase * 1.4) * (intensity * 0.45);
+        const wave3 = Math.sin(a * 12 + t * 8) * (intensity * 0.12);
+        const r = radius + wave1 + wave2 + wave3;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = lineWidth;
+      ctx.shadowColor = glowColor;
+      ctx.shadowBlur = 22;
+      ctx.stroke();
+      ctx.restore();
+    }
 
-            // Controles de Cámara (Ratón y Pantalla táctil)
-            controls = new THREE.OrbitControls(camera, renderer.domElement);
-            controls.enableDamping = true;
-            controls.dampingFactor = 0.04;
-            controls.maxDistance = 25;
-            controls.minDistance = 0.5;
+    function drawCenterGlyph(scale, alpha, kick) {
+      ctx.save();
+      ctx.scale(scale, scale);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#fff5fb';
+      ctx.shadowColor = '#ff2a85';
+      ctx.shadowBlur = 18 + kick * 20;
 
-            const starTexture = createParticleTexture();
+      // Emblema geométrico afilado inspirado en el logo del centro
+      ctx.beginPath();
+      ctx.moveTo(-36, -24);
+      ctx.lineTo(-14, -24);
+      ctx.lineTo(0, 6);
+      ctx.lineTo(14, -24);
+      ctx.lineTo(36, -24);
+      ctx.lineTo(6, 28);
+      ctx.lineTo(-6, 28);
+      ctx.closePath();
+      ctx.fill();
 
-            createBackgroundStars();
-            generatePureParticleGalaxy(starTexture);
+      // Corte diagonal interior
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.moveTo(-28, 12);
+      ctx.lineTo(28, -14);
+      ctx.lineTo(32, -8);
+      ctx.lineTo(-24, 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
 
-            // Redimensionamiento dinámico
-            window.addEventListener('resize', onWindowResize);
+    function loop() {
+      t += 0.016;
 
-            // Bucle principal de animación
-            animate();
+      const currentBeat = Math.floor(t / beatPeriod);
+      const beatFrac = (t % beatPeriod) / beatPeriod;
+      const kick = Math.pow(1 - beatFrac, 3.2);
+
+      if (currentBeat !== lastBeat) {
+        lastBeat = currentBeat;
+        beatCount++;
+        if (beatCount % 4 === 0) spawnSlash('v');
+        if (beatCount % 2 === 1) spawnSlash('arc');
+      }
+
+      // Fondo oscuro magenta con ligero motion blur
+      ctx.fillStyle = `rgba(9, 0, 12, ${0.32 - kick * 0.08})`;
+      ctx.fillRect(0, 0, w, h);
+
+      // Resplandor radial ambiental magenta/púrpura
+      const bgGrad = ctx.createRadialGradient(cx, cy, 40, cx, cy, Math.max(w, h) * 0.7);
+      bgGrad.addColorStop(0, `rgba(170, 20, 110, ${0.22 + kick * 0.22})`);
+      bgGrad.addColorStop(0.5, `rgba(75, 5, 55, ${0.18 + kick * 0.08})`);
+      bgGrad.addColorStop(1, 'rgba(5, 0, 8, 0)');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Partículas / brasas ascendentes
+      for (const e of embers) {
+        e.y += e.vy * (1 + kick * 2.5);
+        e.x += e.vx;
+        if (e.y < -10) {
+          e.y = h + 10;
+          e.x = Math.random() * w;
+        }
+        ctx.fillStyle = `rgba(255, 190, 230, ${e.alpha})`;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r + kick * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Micro-shake agresivo en los golpes
+      const shakeX = (Math.random() - 0.5) * kick * 16;
+      const shakeY = (Math.random() - 0.5) * kick * 16;
+
+      ctx.save();
+      ctx.translate(cx + shakeX, cy + shakeY);
+
+      // Anillo visualizador deformándose al ritmo
+      const baseR = Math.min(w, h) * 0.16 + kick * 24;
+      const deform = 10 + kick * 46;
+      const lobes = (beatCount % 8 < 4) ? 5 : 4;
+
+      // Relleno oscuro interior del núcleo
+      ctx.save();
+      ctx.beginPath();
+      const steps = 120;
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const r = baseR + Math.sin(a * lobes + t * 2.5) * deform + Math.cos(a * (lobes + 2) - t * 3.5) * (deform * 0.45);
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(6, 0, 10, 0.92)';
+      ctx.fill();
+      ctx.restore();
+
+      // Aberración cromática ligera en el anillo
+      if (kick > 0.35) {
+        drawRing(baseR, deform, lobes, t * 2.5, 'rgba(0, 255, 255, 0.45)', '#00ffff', 2.5);
+      }
+
+      // Doble borde neón blanco / rosa
+      drawRing(baseR + 4, deform * 1.05, lobes, t * 2.5, 'rgba(255, 80, 170, 0.75)', '#ff1a8c', 3);
+      drawRing(baseR, deform, lobes, t * 2.5, '#fff5fb', '#ff4da6', 2.8 + kick * 2);
+
+      // Emblema central
+      drawCenterGlyph(1 + kick * 0.28, 0.25 + kick * 0.75, kick);
+
+      // Cortes de energía ("V" neón y arcos giratorios)
+      for (let i = slashes.length - 1; i >= 0; i--) {
+        const s = slashes[i];
+        s.life -= s.decay;
+        if (s.life <= 0) {
+          slashes.splice(i, 1);
+          continue;
         }
 
-        function createParticleTexture() {
-            const canvas = document.createElement('canvas');
-            canvas.width = 64;
-            canvas.height = 64;
-            const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.globalAlpha = s.life;
+        ctx.shadowColor = s.glow;
+        ctx.shadowBlur = 28;
+        ctx.strokeStyle = s.color;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
 
-            const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-            gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
-            gradient.addColorStop(0.3, 'rgba(255, 255, 255, 0.8)');
-            gradient.addColorStop(0.6, 'rgba(255, 255, 255, 0.2)');
-            gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
-
-            ctx.fillStyle = gradient;
-            ctx.fillRect(0, 0, 64, 64);
-
-            return new THREE.CanvasTexture(canvas);
+        if (s.kind === 'v') {
+          ctx.rotate(s.rot);
+          ctx.scale(s.scale, s.scale);
+          ctx.lineWidth = 4 + s.life * 10;
+          ctx.beginPath();
+          ctx.moveTo(-170, -140);
+          ctx.lineTo(-10, 110);
+          ctx.lineTo(180, -210);
+          ctx.stroke();
+        } else if (s.kind === 'arc') {
+          s.start += s.rotSpeed;
+          ctx.lineWidth = 2 + s.life * 7;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, s.radius * 1.35, s.radius * 0.42, -0.22, s.start, s.start + s.len);
+          ctx.stroke();
         }
+        ctx.restore();
+      }
 
-        function createBackgroundStars() {
-            const count = 4500;
-            const geometry = new THREE.BufferGeometry();
-            const positions = new Float32Array(count * 3);
-            const colors = new Float32Array(count * 3);
+      ctx.restore();
 
-            for (let i = 0; i < count; i++) {
-                const u = Math.random();
-                const v = Math.random();
-                const theta = u * 2.0 * Math.PI;
-                const phi = Math.acos(2.0 * v - 1.0);
-                const r = 35 + Math.random() * 25;
+      // Líneas CRT/VHS muy sutiles
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+      for (let y = 0; y < h; y += 4) {
+        ctx.fillRect(0, y, w, 1);
+      }
 
-                positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-                positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
-                positions[i * 3 + 2] = r * Math.cos(phi);
+      // Destello rápido en drops fuertes
+      if (kick > 0.88) {
+        ctx.fillStyle = 'rgba(255, 60, 150, 0.08)';
+        ctx.fillRect(0, 0, w, h);
+      }
 
-                const color = colorPalette[Math.floor(Math.random() * colorPalette.length)].clone();
-                colors[i * 3] = color.r;
-                colors[i * 3 + 1] = color.g;
-                colors[i * 3 + 2] = color.b;
-            }
+      requestAnimationFrame(loop);
+    }
 
-            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-            const material = new THREE.PointsMaterial({
-                size: 0.04,
-                vertexColors: true,
-                transparent: true,
-                opacity: 0.6
-            });
-
-            bgStarsPoints = new THREE.Points(geometry, material);
-            scene.add(bgStarsPoints);
-        }
-
-        function generatePureParticleGalaxy(texture) {
-            galaxyGeometry = new THREE.BufferGeometry();
-
-            const positions = new Float32Array(parameters.count * 3);
-            const colors = new Float32Array(parameters.count * 3);
-
-            for (let i = 0; i < parameters.count; i++) {
-                // Radio distribuido suavemente hacia el centro sin esferas
-                const radius = Math.random() * parameters.radius;
-                const spinAngle = radius * parameters.spin;
-                const branchAngle = ((i % parameters.branches) / parameters.branches) * Math.PI * 2;
-
-                // Desviación gaussiana/potencial para dispersión orgánica
-                const randomX = Math.pow(Math.random(), parameters.power) * (Math.random() < 0.5 ? 1 : -1) * parameters.randomness * radius;
-                const randomY = Math.pow(Math.random(), parameters.power) * (Math.random() < 0.5 ? 1 : -1) * parameters.randomness * radius;
-                const randomZ = Math.pow(Math.random(), parameters.power) * (Math.random() < 0.5 ? 1 : -1) * parameters.randomness * radius;
-
-                positions[i * 3] = Math.cos(branchAngle + spinAngle) * radius + randomX;
-                positions[i * 3 + 1] = randomY;
-                positions[i * 3 + 2] = Math.sin(branchAngle + spinAngle) * radius + randomZ;
-
-                // --- MEZCLA MULTICOLOR ---
-                const normalizedRadius = radius / parameters.radius; 
-                
-                // Transición continua a través de la paleta
-                const scaledRadius = normalizedRadius * (colorPalette.length - 1);
-                const index1 = Math.floor(scaledRadius);
-                const index2 = Math.min(index1 + 1, colorPalette.length - 1);
-                const lerpFactor = scaledRadius - index1;
-
-                const color1 = colorPalette[index1];
-                const color2 = colorPalette[index2];
-                
-                const mixedColor = color1.clone().lerp(color2, lerpFactor);
-
-                // Asignar variaciones cromáticas según el brazo
-                const branchIndex = i % parameters.branches;
-                if (branchIndex === 0) mixedColor.lerp(new THREE.Color('#ff007f'), 0.3);
-                if (branchIndex === 1) mixedColor.lerp(new THREE.Color('#00f0ff'), 0.3);
-                if (branchIndex === 2) mixedColor.lerp(new THREE.Color('#9b51e0'), 0.3);
-                if (branchIndex === 3) mixedColor.lerp(new THREE.Color('#00ff88'), 0.3);
-
-                // Destellos aleatorios para simular brillo
-                const starIntensity = Math.random() * 0.15;
-                colors[i * 3] = Math.min(1, mixedColor.r + starIntensity);
-                colors[i * 3 + 1] = Math.min(1, mixedColor.g + starIntensity);
-                colors[i * 3 + 2] = Math.min(1, mixedColor.b + starIntensity);
-            }
-
-            galaxyGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-            galaxyGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-            // Material de Partículas con Blending Aditivo (brillo suave natural)
-            galaxyMaterial = new THREE.PointsMaterial({
-                size: parameters.size,
-                sizeAttenuation: true,
-                depthWrite: false,
-                blending: THREE.AdditiveBlending,
-                vertexColors: true,
-                map: texture,
-                transparent: true,
-                opacity: 0.85
-            });
-
-            galaxyPoints = new THREE.Points(galaxyGeometry, galaxyMaterial);
-            scene.add(galaxyPoints);
-        }
-
-        function onWindowResize() {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        }
-
-        const clock = new THREE.Clock();
-
-        function animate() {
-            requestAnimationFrame(animate);
-
-            const elapsedTime = clock.getElapsedTime();
-
-            // Rotación suave de la masa de partículas
-            if (galaxyPoints) {
-                galaxyPoints.rotation.y = elapsedTime * 0.05 * parameters.rotationSpeed;
-            }
-
-            // Movimiento orbital de estrellas lejanas
-            if (bgStarsPoints) {
-                bgStarsPoints.rotation.y = elapsedTime * 0.002;
-            }
-
-            controls.update();
-            renderer.render(scene, camera);
-        }
-
-        window.onload = init;
-    </script>
+    loop();
+  </script>
 </body>
 </html>
